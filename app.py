@@ -1,5 +1,6 @@
 import os
 
+import pandas as pd
 from dotenv import load_dotenv
 from flask import Flask, jsonify, request, send_from_directory
 
@@ -27,11 +28,21 @@ fighter_db = load_fighter_db()
 justification_cache = {}
 # Case-insensitive name index for lookup.
 name_index = {name.lower(): name for name in fighter_db}
+# Latest completed event in the raw data (the file also lists upcoming cards).
+_events = pd.to_datetime(
+    pd.read_csv("mma_predictor/data/ufc_event_details.csv")["DATE"], format="%B %d, %Y"
+)
+data_through = _events[_events <= pd.Timestamp.now()].max().date().isoformat()
 
 
 @app.route("/")
 def index():
     return send_from_directory(os.path.join(app.static_folder, "dist"), "index.html")
+
+
+@app.route("/api/meta")
+def meta():
+    return jsonify({"data_through": data_through})
 
 
 @app.route("/api/fighters")

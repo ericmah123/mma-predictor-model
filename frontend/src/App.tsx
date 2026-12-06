@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { FighterCard } from "./components/FighterCard";
 import { ResultsPanel } from "./components/ResultsPanel";
-import { predictMatchup } from "./api";
+import { fetchDataThrough, predictMatchup } from "./api";
 import type { ApiError, FighterSearchResult, PredictResponse } from "./types";
 
 function App() {
@@ -13,7 +13,13 @@ function App() {
   const [result, setResult] = useState<PredictResponse | null>(null);
   const [predictionId, setPredictionId] = useState(0);
 
+  const [dataThrough, setDataThrough] = useState<string | null>(null);
+
   const inputARef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    fetchDataThrough().then(setDataThrough, () => {}); // cosmetic; hide on failure
+  }, []);
 
   useEffect(() => {
     if (resetKey > 0) inputARef.current?.focus();
@@ -56,7 +62,9 @@ function App() {
     <main className="page">
       <header className="hero">
         <div>
-          <p className="meta-tag">Gradient-boosted model · Real UFC fights since 1997</p>
+          <p className="meta-tag">Gradient-boosted model · Real UFC fights since 1997
+            {dataThrough && ` · Data through ${new Date(`${dataThrough}T00:00`).toLocaleDateString(undefined, { dateStyle: "medium" })}`}
+          </p>
           <h1>MMA Fight Predictor</h1>
           <p className="subtitle">
             Pick two UFC fighters and get head-to-head win probabilities from a
