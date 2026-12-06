@@ -1,3 +1,4 @@
+import json
 import os
 
 import pandas as pd
@@ -16,6 +17,7 @@ from mma_predictor.models.predict import (
     load_fighter_db,
     load_method_model,
     load_model,
+    key_factors,
     predict_matchup,
     predict_method,
 )
@@ -26,6 +28,11 @@ model = load_model()
 method_model = load_method_model()
 fighter_db = load_fighter_db()
 justification_cache = {}
+try:
+    with open("mma_predictor/data/model_metrics.json") as _f:
+        model_accuracy = round(json.load(_f)["win_model"]["accuracy"], 3)
+except (OSError, KeyError, ValueError):
+    model_accuracy = None
 # Case-insensitive name index for lookup.
 name_index = {name.lower(): name for name in fighter_db}
 # Latest completed event in the raw data (the file also lists upcoming cards).
@@ -89,6 +96,9 @@ def _prediction_payload(snap_a, snap_b):
                       "record": f"{int(snap_b['wins'])}-{int(snap_b['losses'])}"},
         "method": predict_method(method_model, snap_a, snap_b),
         "comparison": comparison(snap_a, snap_b),
+        "key_factors": key_factors(model, snap_a, snap_b),
+        "fights": {"a": int(snap_a["n_fights"]), "b": int(snap_b["n_fights"])},
+        "model_accuracy": model_accuracy,
     }
 
 

@@ -29,6 +29,24 @@ class JustificationFailed(Exception):
     """The upstream Gemini call failed."""
 
 
+def build_caveats(result):
+    """Plain-language reliability warnings, computed here so Gemini can't skip them."""
+    a, b = result["fighter_a"], result["fighter_b"]
+    notes = []
+    top = max(a["prob"], b["prob"])
+    if top < 0.58:
+        notes.append(f"The model sees this as close to a coin flip ({top:.0%} for the favorite).")
+    fights = result.get("fights", {})
+    for key, f in (("a", a), ("b", b)):
+        n = fights.get(key)
+        if n is not None and n < 4:
+            notes.append(f"{f['name']} has only {n} UFC fights on record, so their stats are thin.")
+    acc = result.get("model_accuracy")
+    if acc:
+        notes.append(f"Across recent held-out fights this model picked the winner about {acc:.0%} of the time.")
+    return notes
+
+
 def build_prompt(result):
     a, b = result["fighter_a"], result["fighter_b"]
     favorite = a if a["prob"] >= b["prob"] else b
@@ -42,6 +60,20 @@ def build_prompt(result):
             f" (favors {favors})"
         )
 
+    factors = result.get("key_factors", [])
+    factors_block = ""
+    if factors:
+        factors_block = (
+            "Biggest drivers of the model's pick (impact on win probability, "
+            "positive = toward " + a["name"] + "):\n"
+            + "\n".join(f"- {f['factor']}: {f['impact']:+.1%}" for f in factors) + "\n"
+        )
+    caveats = build_caveats(result)
+    caveats_block = (
+        "Reliability notes (work the relevant ones into the SUMMARY; do not "
+        "overstate certainty):\n" + "\n".join(f"- {c}" for c in caveats) + "\n"
+    ) if caveats else ""
+
     return (
         "You are an MMA analyst. A statistical model compared two UFC fighters.\n\n"
         f"Matchup: {a['name']} (UFC record {a['record']}) vs "
@@ -49,12 +81,13 @@ def build_prompt(result):
         f"Model win probability: {a['name']} {a['prob']:.0%}, {b['name']} {b['prob']:.0%}\n"
         f"Likely finish: KO/TKO {method.get('KO', 0):.0%}, "
         f"Submission {method.get('Sub', 0):.0%}, Decision {method.get('Dec', 0):.0%}\n"
-        "Stat comparison:\n" + "\n".join(stat_lines) + "\n\n"
+        "Stat comparison:\n" + "\n".join(stat_lines) + "\n"
+        + factors_block + caveats_block + "\n"
         "Respond with exactly three labeled lines, in this exact order, and "
         "nothing before, between, or after them (no markdown, no headers, no "
         "bullet points, no extra commentary):\n"
         f"SUMMARY: <3-4 sentences explaining why the model favors {favorite['name']}, "
-        "referencing only the statistics above>\n"
+        "referencing the biggest drivers and statistics above, and noting any reliability caveat>\n"
         f"A_PATH: <one short sentence, 20 words or fewer, on {a['name']}'s clearest "
         "path to victory in this fight, grounded only in the stats above>\n"
         f"B_PATH: <one short sentence, 20 words or fewer, on {b['name']}'s clearest "
