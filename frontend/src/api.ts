@@ -43,3 +43,8 @@ export async function justifyMatchup(
   });
   return parseOrThrow<JustifyResponse>(response);
 }
+
+export async function fetchDataThrough(): Promise<string> {
+  const response = await fetch("/api/meta");
+  return (await parseOrThrow<{ data_through: string }>(response)).data_through;
+}
