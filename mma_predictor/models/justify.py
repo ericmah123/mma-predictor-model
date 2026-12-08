@@ -17,6 +17,8 @@ GEMINI_URL = (
 )
 TIMEOUT_SECONDS = 30
 RETRY_DELAY_SECONDS = 2
+MAX_ATTEMPTS = 3
+RETRY_STATUS = {429, 503}
 
 
 class JustificationUnavailable(Exception):
@@ -106,6 +108,12 @@ def _call_gemini(api_key, prompt):
     return data["candidates"][0]["content"]["parts"][0]["text"].strip()
 
 
+def _is_transient(exc):
+    if isinstance(exc, (requests.Timeout, requests.ConnectionError)):
+        return True
+    return isinstance(exc, requests.HTTPError) and exc.response.status_code in RETRY_STATUS
+
+
 def generate_justification(result):
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not api_key:
@@ -113,23 +121,17 @@ def generate_justification(result):
 
     prompt = build_prompt(result)
 
-    try:
-        text = _call_gemini(api_key, prompt)
-    except (requests.Timeout, requests.ConnectionError) as exc:
-        # Transient network hiccups on the free tier are common; one retry
-        # for the same matchup stays within the "one call per matchup" quota
-        # guidance since it doesn't fan out to new matchups.
-        print(f"[justify] Gemini call timed out, retrying once: {exc!r}", flush=True)
-        time.sleep(RETRY_DELAY_SECONDS)
+    # Free-tier Gemini often returns 503 "high demand" or times out briefly.
+    # shortcut: worst case is MAX_ATTEMPTS * TIMEOUT_SECONDS if every try times out.
+    for attempt in range(1, MAX_ATTEMPTS + 1):
         try:
             text = _call_gemini(api_key, prompt)
-        except requests.HTTPError as exc2:
-            raise JustificationFailed(f"{exc2} - body: {exc2.response.text[:500]}") from exc2
-        except (requests.RequestException, KeyError, IndexError, ValueError) as exc2:
-            raise JustificationFailed(f"{exc2!r} - raw response: n/a") from exc2
-    except requests.HTTPError as exc:
-        raise JustificationFailed(f"{exc} - body: {exc.response.text[:500]}") from exc
-    except (requests.RequestException, KeyError, IndexError, ValueError) as exc:
-        raise JustificationFailed(f"{exc!r} - raw response: n/a") from exc
+            break
+        except (requests.RequestException, KeyError, IndexError, ValueError) as exc:
+            body = exc.response.text[:500] if isinstance(exc, requests.HTTPError) else "n/a"
+            if attempt == MAX_ATTEMPTS or not _is_transient(exc):
+                raise JustificationFailed(f"{exc!r} - body: {body}") from exc
+            print(f"[justify] Gemini attempt {attempt} failed, retrying: {exc!r}", flush=True)
+            time.sleep(RETRY_DELAY_SECONDS * attempt)
 
     return parse_justification(text)
