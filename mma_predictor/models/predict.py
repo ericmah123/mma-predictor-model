@@ -27,6 +27,14 @@ COMPARE_STATS = [
 ]
 
 
+# Labels for model features not shown in the comparison table.
+_EXTRA_LABELS = {"height": "Height", "age": "Age", "wins": "Wins",
+                 "losses": "Losses", "southpaw": "Stance"}
+FEATURE_LABELS = {f"{k}_diff": label for k, label, _ in COMPARE_STATS}
+FEATURE_LABELS.update({f"{k}_diff": v for k, v in _EXTRA_LABELS.items()})
+FEATURE_LABELS["southpaw_diff"] = "Stance"
+
+
 def load_model(path=MODEL_PATH):
     return joblib.load(path)
 
@@ -52,6 +60,28 @@ def predict_matchup(model, snap_a, snap_b):
     p = model.predict_proba(X)[:, 1]
     prob_a = (p[0] + (1 - p[1])) / 2
     return prob_a
+
+
+def key_factors(model, snap_a, snap_b, top=3):
+    """The features that most move this matchup's win probability.
+
+    Occlusion: zero one differential feature (in both corner orders) and see
+    how far P(A wins) drops. Positive impact = pushes toward A.
+    """
+    rows = pd.DataFrame([diff_row(snap_a, snap_b), diff_row(snap_b, snap_a)])[MODEL_FEATURES]
+
+    def prob(X):
+        p = model.predict_proba(X)[:, 1]
+        return (p[0] + (1 - p[1])) / 2
+
+    base = prob(rows)
+    out = []
+    for f in MODEL_FEATURES:
+        X = rows.copy()
+        X[f] = 0.0
+        out.append({"factor": FEATURE_LABELS.get(f, f), "impact": round(float(base - prob(X)), 4)})
+    out.sort(key=lambda r: -abs(r["impact"]))
+    return out[:top]
 
 
 def predict_method(method_model, snap_a, snap_b):
