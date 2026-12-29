@@ -11,10 +11,11 @@ import joblib
 import pandas as pd
 from sklearn.calibration import CalibratedClassifierCV
 from sklearn.ensemble import GradientBoostingClassifier
-from sklearn.metrics import accuracy_score, brier_score_loss, log_loss, roc_auc_score
+from sklearn.metrics import accuracy_score
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
+from mma_predictor.models import backtest
 from mma_predictor.models.preprocess import DATA_DIR, MODEL_FEATURES
 
 MODEL_PATH = "mma_predictor/models/mma_fight_predictor.pkl"
@@ -78,16 +79,9 @@ def train_and_evaluate(df, test_frac=0.15):
     model = make_model()
     model.fit(X_train, y_train)
 
-    proba = model.predict_proba(X_test)[:, 1]
-    preds = (proba >= 0.5).astype(int)
-    metrics = {
-        "test_fights": len(test),
-        "test_from": str(test["date"].min().date()),
-        "accuracy": accuracy_score(y_test, preds),
-        "roc_auc": roc_auc_score(y_test, proba),
-        "log_loss": log_loss(y_test, proba),
-        "brier": brier_score_loss(y_test, proba),
-    }
+    scores = backtest.score(y_test.to_numpy(), backtest.symmetric_proba(model, X_test))
+    scores.pop("fights")
+    metrics = {"test_fights": len(test), "test_from": str(test["date"].min().date()), **scores}
 
     # Refit on everything for the deployed model.
     final = make_model()
@@ -95,10 +89,11 @@ def train_and_evaluate(df, test_frac=0.15):
     return final, metrics
 
 
-def save_metrics(win_metrics, method_metrics, path=METRICS_PATH):
+def save_metrics(win_metrics, method_metrics, backtest_metrics, path=METRICS_PATH):
     """Persist evaluation metrics as the regression baseline for the next
     data refresh to compare against (see mma_predictor/models/refresh.py)."""
-    payload = {"win_model": win_metrics, "method_model": method_metrics}
+    payload = {"win_model": win_metrics, "method_model": method_metrics,
+               "backtest": backtest_metrics}
     with open(path, "w") as f:
         json.dump(payload, f, indent=2, default=str)
     return path
@@ -121,7 +116,11 @@ def main():
           f"(majority-class base rate {m['base_rate']:.4f})")
     print(f"Saved method model -> {METHOD_MODEL_PATH}")
 
-    save_metrics(metrics, m)
+    bt = backtest.run(df, make_model)
+    print(f"Walk-forward since {bt['since']}: {bt['fights']} fights, "
+          f"accuracy {bt['accuracy']:.4f}, log loss {bt['log_loss']:.4f}")
+
+    save_metrics(metrics, m, bt)
     print(f"Saved metrics -> {METRICS_PATH}")
     return metrics, m
 
