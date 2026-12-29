@@ -27,3 +27,11 @@ def test_prompt_without_new_fields_still_builds():
     r["fighter_b"] = {**r["fighter_b"], "prob": 0.3}
     p = build_prompt(r)
     assert "Reliability notes" not in p and "Biggest drivers" not in p
+
+
+def test_caveats_flag_a_division_mismatch():
+    fly, heavy = {"weight_lbs": 125, "womens": 0}, {"weight_lbs": 265, "womens": 0}
+    unknown = {"weight_lbs": float("nan"), "womens": 0}
+    mismatch = lambda a, b: any("divisions" in n for n in build_caveats(RESULT, (a, b)))
+    assert mismatch(fly, heavy)
+    assert not mismatch(fly, fly) and not mismatch(fly, unknown)
