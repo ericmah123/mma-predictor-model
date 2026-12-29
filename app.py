@@ -102,7 +102,7 @@ def _prediction_payload(snap_a, snap_b):
         "fights": {"a": int(snap_a["n_fights"]), "b": int(snap_b["n_fights"])},
         "model_accuracy": model_accuracy,
     }
-    payload["caveats"] = build_caveats(payload)
+    payload["caveats"] = build_caveats(payload, (snap_a, snap_b))
     return payload
 
 

@@ -29,7 +29,7 @@ class JustificationFailed(Exception):
     """The upstream Gemini call failed."""
 
 
-def build_caveats(result):
+def build_caveats(result, snapshots=None):
     """Plain-language reliability warnings, computed here so Gemini can't skip them."""
     a, b = result["fighter_a"], result["fighter_b"]
     notes = []
@@ -40,7 +40,14 @@ def build_caveats(result):
     for key, f in (("a", a), ("b", b)):
         n = fights.get(key)
         if n is not None and n < 4:
-            notes.append(f"{f['name']} has only {n} UFC fights on record, so their stats are thin.")
+            notes.append(f"{f['name']} has only {n} UFC fight{'' if n == 1 else 's'} on record, so their stats are thin.")
+    if snapshots:
+        wa, wb = (s.get("weight_lbs") for s in snapshots)
+        ga, gb = (s.get("womens") for s in snapshots)
+        # NaN (unknown class) is never equal to itself, so compare only known ones.
+        if ga != gb or (wa == wa and wb == wb and wa != wb):
+            notes.append("These fighters last competed in different divisions. The model learned "
+                         "almost entirely from same-division fights and ignores the size gap.")
     return notes
 
 
@@ -66,7 +73,7 @@ def build_prompt(result):
             "positive = toward " + a["name"] + "):\n"
             + "\n".join(f"- {f['factor']}: {f['impact']:+.1%}" for f in factors) + "\n"
         )
-    caveats = build_caveats(result)
+    caveats = list(result.get("caveats") or build_caveats(result))
     acc = result.get("model_accuracy")
     if acc:
         caveats.append(f"In backtests on past fights this model picked the winner about {acc:.0%} of the time.")

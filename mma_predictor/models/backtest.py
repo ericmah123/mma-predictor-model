@@ -12,7 +12,7 @@ from mma_predictor.models.preprocess import DATA_DIR, METHOD_FEATURES, MODEL_FEA
 
 FIRST_YEAR = 2019
 # Buckets of the favorite's predicted probability.
-CALIBRATION_EDGES = [0.5, 0.55, 0.6, 0.7, 1.01]
+CALIBRATION_EDGES = [0.5, 0.55, 0.6, 0.7, 0.8, 1.01]
 
 
 def symmetric_proba(model, X):
