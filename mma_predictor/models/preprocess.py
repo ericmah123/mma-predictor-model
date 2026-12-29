@@ -380,7 +380,8 @@ def build_dataset(seed=42, raw=None):
                 a, b, fa, fb = s1, s2, f1, f2
             else:
                 a, b, fa, fb = s2, s1, f2, f1
-            row = {"fighter_a": fa, "fighter_b": fb, "date": r.date,
+            row = {"fight_id": str(getattr(r, "URL", "")).strip()[-16:],
+                   "fighter_a": fa, "fighter_b": fb, "date": r.date,
                    "label": 1 if winner == fa else 0,
                    "method": _method_class(str(r.METHOD))}
             row.update(diff_row(a, b))
@@ -455,7 +456,7 @@ def build_dataset(seed=42, raw=None):
             c1["elo_history"].append(c1["elo"])
             c2["elo_history"].append(c2["elo"])
 
-    columns = ["fighter_a", "fighter_b", "date", "label", "method", *MODEL_FEATURES, *METHOD_FEATURES]
+    columns = ["fight_id", "fighter_a", "fighter_b", "date", "label", "method", *MODEL_FEATURES, *METHOD_FEATURES]
     # Unknown attributes stay NaN; the models impute "no difference".
     df = pd.DataFrame(rows, columns=columns)
 

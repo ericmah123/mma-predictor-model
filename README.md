@@ -33,6 +33,26 @@ MMA is volatile. These are modest edges, not certainties. Current numbers are
 in `mma_predictor/data/model_metrics.json`; rerun the backtest alone with
 `python -m mma_predictor.models.backtest`.
 
+## Model vs the betting market
+
+On 2,429 fights (2019 to October 2026), each predicted using only earlier fights:
+
+| Picker | Winners picked | Log loss (lower is better) |
+|---|---|---|
+| This model | 65.0% | 0.632 |
+| Opening betting favorite | 65.8% | 0.621 |
+| Closing betting favorite | 68.1% | 0.604 |
+
+The model's features and settings were chosen on this same period, so its
+numbers are slightly flattering. This is not betting advice. To regenerate
+`market.json`, download the CSV below and run
+`python -m mma_predictor.models.market path/to/ufc_all_fights_wide.csv`.
+
+Odds data: Noah Bair, [UFC Data](https://github.com/nlbair/ufc-data),
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); odds originally from
+BestFightOdds. `market.json` is derived from it (vig removed, fights with a
+50/50 line or no winner dropped).
+
 ## Stack
 
 - **Model**: scikit-learn logistic regression
