@@ -82,11 +82,11 @@ export function ResultsPanel({ result }: ResultsPanelProps) {
             {comparison.map((row) => (
               <tr key={row.stat}>
                 <td className={row.favors === "a" ? "favors" : row.favors === "b" ? "trails" : ""}>
-                  {row.a}
+                  {row.a ?? "—"}
                 </td>
                 <td className="stat-name">{row.stat}</td>
                 <td className={row.favors === "b" ? "favors" : row.favors === "a" ? "trails" : ""}>
-                  {row.b}
+                  {row.b ?? "—"}
                 </td>
               </tr>
             ))}

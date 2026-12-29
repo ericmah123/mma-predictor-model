@@ -281,8 +281,6 @@ def build_dataset(seed=42):
         if career["n"] < 1:
             continue
         snap = _snapshot(career, attrs.get(name, {}), now)
-        if any(pd.isna(snap[c]) for c in SNAPSHOT_COLS):
-            continue
         snap["name"] = name
         snapshots[name] = snap
     return df, snapshots
@@ -291,10 +289,12 @@ def build_dataset(seed=42):
 def save_fighter_db(snapshots, path=f"{DATA_DIR}/fighters.json"):
     clean = {}
     for name, snap in snapshots.items():
-        clean[name] = {k: (round(float(v), 3) if isinstance(v, (int, float, np.floating)) else v)
-                       for k, v in snap.items()}
+        clean[name] = {
+            k: v if isinstance(v, str) else None if pd.isna(v) else round(float(v), 3)
+            for k, v in snap.items()
+        }
     with open(path, "w") as f:
-        json.dump(clean, f)
+        json.dump(clean, f, allow_nan=False)
     return path
 
 
