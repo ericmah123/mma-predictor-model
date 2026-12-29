@@ -24,15 +24,29 @@ COMPARE_STATS = [
     ("elo", "Elo rating", True),
     ("kd_avg", "Knockdowns/15 min", True),
     ("ctrl_avg", "Control time (sec/min)", True),
+    ("str_acc", "Striking accuracy (sample-adjusted)", True),
+    ("str_def", "Striking defence (sample-adjusted)", True),
+    ("td_acc", "Takedown accuracy (sample-adjusted)", True),
+    ("td_def", "Takedown defence (sample-adjusted)", True),
+    ("opp_elo", "Average opponent Elo", True),
 ]
 
 
-# Labels for model features not shown in the comparison table.
-_EXTRA_LABELS = {"height": "Height", "age": "Age", "wins": "Wins",
-                 "losses": "Losses", "southpaw": "Stance"}
-FEATURE_LABELS = {f"{k}_diff": label for k, label, _ in COMPARE_STATS}
-FEATURE_LABELS.update({f"{k}_diff": v for k, v in _EXTRA_LABELS.items()})
-FEATURE_LABELS["southpaw_diff"] = "Stance"
+# Related features are explained together: taken one at a time, correlated
+# inputs get offsetting weights that read as nonsense.
+FACTOR_GROUPS = {
+    "Striking": ["slpm", "sapm", "kd_avg", "str_acc", "str_def", "slpm_shrunk",
+                 "sapm_shrunk", "adj_off", "adj_def"],
+    "Grappling": ["td_avg", "td_acc", "td_def", "td_shrunk", "sub_avg", "ctrl_avg",
+                  "ctrl_abs", "ground"],
+    "Finishing": ["ko_rate", "sub_rate"],
+    "Durability": ["ko_losses", "kd_abs", "head_abs"],
+    "Record and form": ["wins", "losses", "win_streak", "recent_form"],
+    "Rating and opposition": ["elo", "elo_peak", "elo_drop", "elo_trend", "opp_elo"],
+    "Activity and experience": ["layoff", "n_fights"],
+    "Age": ["age"],
+    "Size and stance": ["height", "reach", "southpaw"],
+}
 
 
 def load_model(path=MODEL_PATH):
@@ -71,10 +85,10 @@ def predict_matchup(model, snap_a, snap_b):
 
 
 def key_factors(model, snap_a, snap_b, top=3):
-    """The features that most move this matchup's win probability.
+    """The feature groups that most move this matchup's win probability.
 
-    Occlusion: zero one differential feature (in both corner orders) and see
-    how far P(A wins) drops. Positive impact = pushes toward A.
+    Occlusion: zero a group of differential features (in both corner orders) and
+    see how far P(A wins) drops. Positive impact = pushes toward A.
     """
     rows = _matchup_rows(snap_a, snap_b)
 
@@ -84,10 +98,10 @@ def key_factors(model, snap_a, snap_b, top=3):
 
     base = prob(rows)
     out = []
-    for f in MODEL_FEATURES:
+    for label, stats in FACTOR_GROUPS.items():
         X = rows.copy()
-        X[f] = 0.0
-        out.append({"factor": FEATURE_LABELS.get(f, f), "impact": round(float(base - prob(X)), 4)})
+        X[[f"{s}_diff" for s in stats]] = 0.0
+        out.append({"factor": label, "impact": round(float(base - prob(X)), 4)})
     out.sort(key=lambda r: -abs(r["impact"]))
     return out[:top]
 

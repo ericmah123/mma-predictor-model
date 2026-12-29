@@ -13,11 +13,15 @@ fight being predicted. The model trains on differential features (A - B).
 
 import json
 import re
+import warnings
 
 import numpy as np
 import pandas as pd
 
 DATA_DIR = "mma_predictor/data"
+
+# numpy < 2.1 on macOS (Accelerate) raises false overflow warnings from matmul.
+warnings.filterwarnings("ignore", message=".*encountered in matmul", category=RuntimeWarning)
 
 # Features stored per fighter snapshot.
 SNAPSHOT_COLS = [
@@ -25,6 +29,14 @@ SNAPSHOT_COLS = [
     "wins", "losses", "win_streak", "elo",
     "slpm", "sapm", "td_avg", "sub_avg", "kd_avg", "ctrl_avg",
     "ko_rate", "sub_rate",
+    # accuracy and defence
+    "str_acc", "str_def", "td_acc", "td_def",
+    # durability and activity
+    "layoff", "ko_losses", "kd_abs", "head_abs", "ctrl_abs", "ground", "recent_form",
+    # strength of schedule
+    "opp_elo", "elo_peak", "elo_drop", "elo_trend", "n_fights",
+    # sample-size-shrunk and opponent-adjusted rates
+    "slpm_shrunk", "sapm_shrunk", "td_shrunk", "adj_off", "adj_def",
 ]
 
 # Elo settings: standard logistic Elo, larger K for finishes.
@@ -37,6 +49,10 @@ DIFF_FEATURES = [f"{c}_diff" for c in SNAPSHOT_COLS if c != "stance_code"]
 MODEL_FEATURES = DIFF_FEATURES + ["southpaw_diff"]
 
 MIN_PRIOR_FIGHTS = 2  # both fighters need this many prior UFC fights
+# Roughly league-average sig. strikes and takedowns per minute, and the number
+# of minutes of that average mixed into the shrunk rates.
+LEAGUE_SLPM, LEAGUE_TDPM, SHRINK_MINUTES = 3.3, 0.1, 5.0
+MAX_LAYOFF_DAYS = 900
 
 
 def _parse_of(value):
@@ -185,12 +201,17 @@ def aggregate_fight_stats(stats):
     sig = parsed["SIG.STR."].map(_parse_of)
     td = parsed["TD"].map(_parse_of)
     parsed["sig_landed"] = [x[0] for x in sig]
+    parsed["sig_att"] = [x[1] for x in sig]
     parsed["td_landed"] = [x[0] for x in td]
+    parsed["td_att"] = [x[1] for x in td]
+    for column, source in (("head_landed", "HEAD"), ("ground_landed", "GROUND")):
+        parsed[column] = [_parse_of(v)[0] for v in parsed[source]]
     parsed["kd"] = pd.to_numeric(parsed["KD"], errors="coerce").fillna(0)
     parsed["sub_att"] = pd.to_numeric(parsed["SUB.ATT"], errors="coerce").fillna(0)
     parsed["ctrl_sec"] = parsed["CTRL"].map(_parse_ctrl)
     agg = parsed.groupby(["EVENT", "BOUT", "FIGHTER"], as_index=False)[
-        ["sig_landed", "td_landed", "kd", "sub_att", "ctrl_sec"]
+        ["sig_landed", "sig_att", "td_landed", "td_att", "head_landed", "ground_landed",
+         "kd", "sub_att", "ctrl_sec"]
     ].sum()
     return {(r.EVENT, r.BOUT, r.FIGHTER): r for r in agg.itertuples(index=False)}
 
@@ -210,6 +231,11 @@ def _new_career():
         "sig_landed": 0.0, "sig_absorbed": 0.0, "td": 0.0, "sub_att": 0.0,
         "kd": 0.0, "ctrl": 0.0, "seconds": 0.0, "ko_wins": 0, "sub_wins": 0,
         "attrs": {},
+        "sig_att": 0.0, "sig_absorbed_att": 0.0, "td_att": 0.0, "td_absorbed": 0.0,
+        "td_absorbed_att": 0.0, "kd_absorbed": 0.0, "ctrl_absorbed": 0.0,
+        "head_absorbed": 0.0, "ground": 0.0, "ko_losses": 0, "results": [],
+        "opp_elo_sum": 0.0, "elo_history": [ELO_START], "adj_off": 0.0, "adj_def": 0.0,
+        "last_date": None,
     }
 
 
@@ -221,7 +247,37 @@ def _snapshot(career, attrs, fight_date):
     if dob is not None and pd.notna(dob):
         age = (fight_date - dob).days / 365.25
     wins, losses = career["wins"], career["losses"]
+    history = career["elo_history"]
+    peak = max(history)
+    last = career["last_date"]
+    shrunk_minutes = minutes + SHRINK_MINUTES
+
+    def per_minute(key, scale=1.0):
+        return career[key] / minutes * scale if minutes > 0 else 0.0
+
     return {
+        # Smoothed toward typical values so a 1-for-1 debut isn't "100%".
+        "str_acc": (career["sig_landed"] + 45) / (career["sig_att"] + 100),
+        "str_def": 1 - (career["sig_absorbed"] + 45) / (career["sig_absorbed_att"] + 100),
+        "td_acc": (career["td"] + 2) / (career["td_att"] + 5),
+        "td_def": 1 - (career["td_absorbed"] + 2) / (career["td_absorbed_att"] + 5),
+        "layoff": np.nan if last is None else float(min((fight_date - last).days, MAX_LAYOFF_DAYS)),
+        "ko_losses": float(career["ko_losses"]),
+        "kd_abs": per_minute("kd_absorbed", 15),
+        "head_abs": per_minute("head_absorbed"),
+        "ctrl_abs": per_minute("ctrl_absorbed"),
+        "ground": per_minute("ground"),
+        "recent_form": float(np.mean(career["results"][-3:])) if career["results"] else 0.5,
+        "opp_elo": career["opp_elo_sum"] / career["n"] if career["n"] else ELO_START,
+        "elo_peak": peak,
+        "elo_drop": peak - career["elo"],
+        "elo_trend": career["elo"] - history[-4 if len(history) > 3 else 0],
+        "slpm_shrunk": (career["sig_landed"] + LEAGUE_SLPM * SHRINK_MINUTES) / shrunk_minutes,
+        "sapm_shrunk": (career["sig_absorbed"] + LEAGUE_SLPM * SHRINK_MINUTES) / shrunk_minutes,
+        "td_shrunk": (career["td"] + LEAGUE_TDPM * SHRINK_MINUTES) / shrunk_minutes * 15,
+        # Output relative to what each opponent usually allows / throws.
+        "adj_off": career["adj_off"] / shrunk_minutes,
+        "adj_def": career["adj_def"] / shrunk_minutes,
         "height": attrs.get("height", np.nan),
         "reach": attrs.get("reach", np.nan),
         "age": age,
@@ -238,7 +294,7 @@ def _snapshot(career, attrs, fight_date):
         "ctrl_avg": career["ctrl"] / minutes if minutes > 0 else 0.0,
         "ko_rate": career["ko_wins"] / wins if wins > 0 else 0.0,
         "sub_rate": career["sub_wins"] / wins if wins > 0 else 0.0,
-        "n_fights": career["n"],
+        "n_fights": float(career["n"]),
     }
 
 
@@ -307,11 +363,21 @@ def build_dataset(seed=42, raw=None):
         # Draws and no-contests still count as cage time and strikes.
         seconds = _fight_seconds(r.ROUND, r.TIME)
         method = str(r.METHOD)
-        for me, name, opp_name in ((f1, n1, n2), (f2, n2, n1)):
+        # Opponent's rating and typical output going into this bout.
+        before = {
+            key: (c["elo"],
+                  c["sig_landed"] * 60 / c["seconds"] if c["seconds"] else LEAGUE_SLPM,
+                  c["sig_absorbed"] * 60 / c["seconds"] if c["seconds"] else LEAGUE_SLPM)
+            for key, c in ((f1, c1), (f2, c2))
+        }
+        for me, name, opp_name, opp in ((f1, n1, n2, f2), (f2, n2, n1, f1)):
             career = careers[me]
+            opp_elo, opp_slpm, opp_sapm = before[opp]
             mine = stat_lookup.get((r.EVENT, r.BOUT, name))
             theirs = stat_lookup.get((r.EVENT, r.BOUT, opp_name))
             career["n"] += 1
+            career["last_date"] = r.date
+            career["opp_elo_sum"] += opp_elo
             # Rates are per minute of fights that actually have stats.
             if mine is not None and theirs is not None:
                 career["seconds"] += seconds
@@ -321,10 +387,22 @@ def build_dataset(seed=42, raw=None):
                 career["kd"] += mine.kd
                 career["ctrl"] += mine.ctrl_sec
                 career["sig_absorbed"] += theirs.sig_landed
+                career["sig_att"] += mine.sig_att
+                career["sig_absorbed_att"] += theirs.sig_att
+                career["td_att"] += mine.td_att
+                career["td_absorbed"] += theirs.td_landed
+                career["td_absorbed_att"] += theirs.td_att
+                career["kd_absorbed"] += theirs.kd
+                career["ctrl_absorbed"] += theirs.ctrl_sec
+                career["head_absorbed"] += theirs.head_landed
+                career["ground"] += mine.ground_landed
+                career["adj_off"] += mine.sig_landed - opp_sapm * seconds / 60
+                career["adj_def"] += opp_slpm * seconds / 60 - theirs.sig_landed
             if not decided:
                 continue
             if me == winner:
                 career["wins"] += 1
+                career["results"].append(1)
                 career["streak"] = max(career["streak"], 0) + 1
                 if "KO/TKO" in method:
                     career["ko_wins"] += 1
@@ -332,6 +410,8 @@ def build_dataset(seed=42, raw=None):
                     career["sub_wins"] += 1
             else:
                 career["losses"] += 1
+                career["results"].append(0)
+                career["ko_losses"] += "KO/TKO" in method
                 career["streak"] = min(career["streak"], 0) - 1
 
         # Elo: a draw scores half; a no-contest moves nothing.
@@ -342,9 +422,12 @@ def build_dataset(seed=42, raw=None):
             delta = (ELO_K_FINISH if finish else ELO_K) * (score - expected)
             c1["elo"] += delta
             c2["elo"] -= delta
+            c1["elo_history"].append(c1["elo"])
+            c2["elo_history"].append(c2["elo"])
 
     columns = ["fighter_a", "fighter_b", "date", "label", "method", *MODEL_FEATURES]
-    df = pd.DataFrame(rows, columns=columns).dropna(subset=MODEL_FEATURES)
+    # Unknown attributes stay NaN; the models impute "no difference".
+    df = pd.DataFrame(rows, columns=columns)
 
     # Latest snapshot per fighter, for the app's lookup database.
     now = pd.Timestamp.now()
