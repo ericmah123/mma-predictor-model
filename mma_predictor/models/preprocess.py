@@ -104,18 +104,79 @@ def load_raw():
     return events, results, stats, fighters
 
 
+# Upper limit in lbs. Longer names first: "Light Heavyweight" contains "Heavyweight".
+WEIGHT_CLASSES = [
+    ("Light Heavyweight", 205), ("Strawweight", 115), ("Flyweight", 125),
+    ("Bantamweight", 135), ("Featherweight", 145), ("Lightweight", 155),
+    ("Welterweight", 170), ("Middleweight", 185), ("Heavyweight", 265),
+]
+# Namesakes listed at least this far apart are treated as two different people.
+NAMESAKE_GAP_LBS = 30
+
+
+def weight_limit(weightclass):
+    """'UFC Flyweight Title Bout' -> 125; None for catch/open weight."""
+    return next((lbs for name, lbs in WEIGHT_CLASSES if name in str(weightclass)), None)
+
+
+def _listed_weight(value):
+    m = re.match(r"\s*(\d+)", str(value))
+    return int(m.group(1)) if m else None
+
+
 def build_fighter_attributes(fighters):
-    attrs = {}
+    """name -> list of attribute dicts, one per distinct person with that name."""
+    by_name = {}
     for _, row in fighters.iterrows():
         dob = pd.to_datetime(str(row["DOB"]).strip(), errors="coerce", format="mixed")
         stance = row["STANCE"] if isinstance(row["STANCE"], str) else ""
-        attrs[row["FIGHTER"]] = {
+        by_name.setdefault(row["FIGHTER"], []).append({
             "height": _parse_height(row["HEIGHT"]),
             "reach": _parse_reach(row["REACH"]),
             "stance": stance.strip(),
             "dob": dob,
-        }
+            "weight": _listed_weight(row["WEIGHT"]),
+        })
+
+    def completeness(a):
+        return sum(pd.notna(a[k]) and a[k] != "" for k in ("height", "reach", "stance", "dob"))
+
+    attrs = {}
+    for name, entries in by_name.items():
+        people = []
+        for entry in sorted(entries, key=completeness, reverse=True):
+            if all(entry["weight"] and p["weight"]
+                   and abs(entry["weight"] - p["weight"]) >= NAMESAKE_GAP_LBS for p in people):
+                people.append(entry)
+        attrs[name] = people
     return attrs
+
+
+def _which_person(people, weightclass):
+    """Index of the namesake whose listed weight is closest to the bout's class."""
+    lbs = weight_limit(weightclass)
+    if len(people) < 2 or lbs is None:
+        return 0
+    return min(range(len(people)), key=lambda i: abs(people[i]["weight"] - lbs))
+
+
+def fighter_keys(results, attrs):
+    """Returns key(name, weightclass) -> (career key, attributes). Keys are the
+    plain name unless two namesakes have both fought in the UFC."""
+    seen = {}
+    for bout, weightclass in zip(results["BOUT"], results["WEIGHTCLASS"]):
+        for name in (f.strip() for f in bout.split(" vs. ")):
+            seen.setdefault(name, set()).add(_which_person(attrs.get(name, []), weightclass))
+
+    def key(name, weightclass):
+        people = attrs.get(name, [])
+        i = _which_person(people, weightclass)
+        person = people[i] if people else {}
+        if len(seen.get(name, ())) > 1:
+            return f"{name} ({person['weight']} lbs)", person
+        return name, person
+
+    return key
 
 
 def aggregate_fight_stats(stats):
@@ -148,6 +209,7 @@ def _new_career():
         "n": 0, "wins": 0, "losses": 0, "streak": 0, "elo": ELO_START,
         "sig_landed": 0.0, "sig_absorbed": 0.0, "td": 0.0, "sub_att": 0.0,
         "kd": 0.0, "ctrl": 0.0, "seconds": 0.0, "ko_wins": 0, "sub_wins": 0,
+        "attrs": {},
     }
 
 
@@ -191,9 +253,9 @@ def diff_row(a, b):
     return row
 
 
-def build_dataset(seed=42):
+def build_dataset(seed=42, raw=None):
     """Returns (train_df, latest fighter snapshots)."""
-    events, results, stats, fighters = load_raw()
+    events, results, stats, fighters = raw or load_raw()
     attrs = build_fighter_attributes(fighters)
     stat_lookup = aggregate_fight_stats(stats)
 
@@ -204,7 +266,10 @@ def build_dataset(seed=42):
     results["date"] = results["EVENT"].map(event_dates)
     results = results.dropna(subset=["date"])
     results = results[results["date"] <= pd.Timestamp.now()]
-    results = results.sort_values("date").reset_index(drop=True)
+    # The file is newest-first with the main event first. Reverse before a stable
+    # sort so one-night tournament rounds replay in the order they happened.
+    results = results.iloc[::-1].sort_values("date", kind="stable").reset_index(drop=True)
+    key_of = fighter_keys(results, attrs)
 
     careers = {}
     rows = []
@@ -214,18 +279,20 @@ def build_dataset(seed=42):
         bout_fighters = [f.strip() for f in r.BOUT.split(" vs. ")]
         if len(bout_fighters) != 2:
             continue
-        f1, f2 = bout_fighters
+        n1, n2 = bout_fighters
+        f1, a1 = key_of(n1, r.WEIGHTCLASS)
+        f2, a2 = key_of(n2, r.WEIGHTCLASS)
         outcome = r.OUTCOME.strip()
-        if outcome not in ("W/L", "L/W"):
-            continue  # skip draws / no-contests
-        winner = f1 if outcome == "W/L" else f2
+        decided = outcome in ("W/L", "L/W")
+        winner = {"W/L": f1, "L/W": f2}.get(outcome)
 
         c1 = careers.setdefault(f1, _new_career())
         c2 = careers.setdefault(f2, _new_career())
+        c1["attrs"], c2["attrs"] = a1, a2
 
-        if c1["n"] >= MIN_PRIOR_FIGHTS and c2["n"] >= MIN_PRIOR_FIGHTS:
-            s1 = _snapshot(c1, attrs.get(f1, {}), r.date)
-            s2 = _snapshot(c2, attrs.get(f2, {}), r.date)
+        if decided and c1["n"] >= MIN_PRIOR_FIGHTS and c2["n"] >= MIN_PRIOR_FIGHTS:
+            s1 = _snapshot(c1, a1, r.date)
+            s2 = _snapshot(c2, a2, r.date)
             # Randomize corner assignment to avoid label bias.
             if rng.rand() < 0.5:
                 a, b, fa, fb = s1, s2, f1, f2
@@ -237,22 +304,25 @@ def build_dataset(seed=42):
             row.update(diff_row(a, b))
             rows.append(row)
 
+        # Draws and no-contests still count as cage time and strikes.
         seconds = _fight_seconds(r.ROUND, r.TIME)
         method = str(r.METHOD)
-        for me, opp in ((f1, f2), (f2, f1)):
+        for me, name, opp_name in ((f1, n1, n2), (f2, n2, n1)):
             career = careers[me]
-            mine = stat_lookup.get((r.EVENT, r.BOUT, me))
-            theirs = stat_lookup.get((r.EVENT, r.BOUT, opp))
+            mine = stat_lookup.get((r.EVENT, r.BOUT, name))
+            theirs = stat_lookup.get((r.EVENT, r.BOUT, opp_name))
             career["n"] += 1
-            career["seconds"] += seconds
-            if mine is not None:
+            # Rates are per minute of fights that actually have stats.
+            if mine is not None and theirs is not None:
+                career["seconds"] += seconds
                 career["sig_landed"] += mine.sig_landed
                 career["td"] += mine.td_landed
                 career["sub_att"] += mine.sub_att
                 career["kd"] += mine.kd
                 career["ctrl"] += mine.ctrl_sec
-            if theirs is not None:
                 career["sig_absorbed"] += theirs.sig_landed
+            if not decided:
+                continue
             if me == winner:
                 career["wins"] += 1
                 career["streak"] = max(career["streak"], 0) + 1
@@ -264,15 +334,17 @@ def build_dataset(seed=42):
                 career["losses"] += 1
                 career["streak"] = min(career["streak"], 0) - 1
 
-        # Elo update (winner/loser already decided; draws/NC were skipped).
-        loser = f2 if winner == f1 else f1
-        k = ELO_K_FINISH if ("KO/TKO" in method or "Submission" in method) else ELO_K
-        expected_winner = 1.0 / (1.0 + 10 ** ((careers[loser]["elo"] - careers[winner]["elo"]) / 400.0))
-        delta = k * (1.0 - expected_winner)
-        careers[winner]["elo"] += delta
-        careers[loser]["elo"] -= delta
+        # Elo: a draw scores half; a no-contest moves nothing.
+        score = {"W/L": 1.0, "L/W": 0.0, "D/D": 0.5}.get(outcome)
+        if score is not None:
+            finish = "KO/TKO" in method or "Submission" in method
+            expected = 1.0 / (1.0 + 10 ** ((c2["elo"] - c1["elo"]) / 400.0))
+            delta = (ELO_K_FINISH if finish else ELO_K) * (score - expected)
+            c1["elo"] += delta
+            c2["elo"] -= delta
 
-    df = pd.DataFrame(rows).dropna(subset=MODEL_FEATURES)
+    columns = ["fighter_a", "fighter_b", "date", "label", "method", *MODEL_FEATURES]
+    df = pd.DataFrame(rows, columns=columns).dropna(subset=MODEL_FEATURES)
 
     # Latest snapshot per fighter, for the app's lookup database.
     now = pd.Timestamp.now()
@@ -280,7 +352,7 @@ def build_dataset(seed=42):
     for name, career in careers.items():
         if career["n"] < 1:
             continue
-        snap = _snapshot(career, attrs.get(name, {}), now)
+        snap = _snapshot(career, career["attrs"], now)
         snap["name"] = name
         snapshots[name] = snap
     return df, snapshots
