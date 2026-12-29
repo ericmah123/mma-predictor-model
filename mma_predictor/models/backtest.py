@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 from sklearn.metrics import accuracy_score, brier_score_loss, log_loss, roc_auc_score
 
-from mma_predictor.models.preprocess import DATA_DIR, MODEL_FEATURES
+from mma_predictor.models.preprocess import DATA_DIR, METHOD_FEATURES, MODEL_FEATURES
 
 FIRST_YEAR = 2019
 # Buckets of the favorite's predicted probability.
@@ -62,6 +62,24 @@ def walk_forward(df, fit, first_year=FIRST_YEAR):
         ys.append(test["label"].to_numpy())
         ps.append(symmetric_proba(model, test[MODEL_FEATURES]))
     return np.concatenate(ys), np.concatenate(ps)
+
+
+def run_method(df, fit, first_year=FIRST_YEAR):
+    """Method-model log loss, against always predicting the past class mix."""
+    truth, probs, priors = [], [], []
+    for train, test in yearly_folds(df, first_year):
+        model = fit(train)
+        mix = train["method"].value_counts(normalize=True).reindex(model.classes_)
+        truth += list(test["method"])
+        probs.append(model.predict_proba(test[METHOD_FEATURES]))
+        priors.append(np.tile(mix.to_numpy(), (len(test), 1)))
+    classes = np.array(sorted(set(truth)))
+    probs, priors = np.vstack(probs), np.vstack(priors)
+    return {
+        "accuracy": accuracy_score(truth, classes[probs.argmax(axis=1)]),
+        "log_loss": log_loss(truth, probs, labels=classes),
+        "prior_log_loss": log_loss(truth, priors, labels=classes),
+    }
 
 
 def run(df, fit):

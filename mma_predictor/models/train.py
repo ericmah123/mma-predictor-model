@@ -12,15 +12,14 @@ import json
 
 import joblib
 import pandas as pd
-from sklearn.ensemble import GradientBoostingClassifier
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import accuracy_score
+from sklearn.metrics import accuracy_score, log_loss
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
 from mma_predictor.models import backtest
-from mma_predictor.models.preprocess import DATA_DIR, MODEL_FEATURES
+from mma_predictor.models.preprocess import DATA_DIR, METHOD_FEATURES, MODEL_FEATURES
 
 MODEL_PATH = "mma_predictor/models/mma_fight_predictor.pkl"
 METHOD_MODEL_PATH = "mma_predictor/models/mma_method_predictor.pkl"
@@ -42,20 +41,14 @@ def fit_win_model(df):
     return model.fit(pd.concat([X, -X]), pd.concat([y, 1 - y]))
 
 
-def make_method_model():
-    """3-class (KO / Sub / Dec) finish-type model — softmax probs for display."""
-    return Pipeline([
-        ("impute", _impute()),
+def fit_method_model(df):
+    """3-class (KO / Sub / Dec) probabilities from order-free matchup features."""
+    model = Pipeline([
+        ("impute", SimpleImputer(strategy="median", keep_empty_features=True)),
         ("scaler", StandardScaler()),
-        ("clf", GradientBoostingClassifier(
-            n_estimators=300,
-            learning_rate=0.03,
-            max_depth=3,
-            subsample=0.8,
-            min_samples_leaf=20,
-            random_state=42,
-        )),
+        ("clf", LogisticRegression(C=0.03, max_iter=5000)),
     ])
+    return model.fit(df[METHOD_FEATURES], df["method"])
 
 
 def train_method_model(df, test_frac=0.15):
@@ -63,14 +56,14 @@ def train_method_model(df, test_frac=0.15):
     split = int(len(df) * (1 - test_frac))
     train, test = df.iloc[:split], df.iloc[split:]
 
-    model = make_method_model()
-    model.fit(train[MODEL_FEATURES], train["method"])
-    acc = accuracy_score(test["method"], model.predict(test[MODEL_FEATURES]))
-    base_rate = test["method"].value_counts(normalize=True).max()
-
-    final = make_method_model()
-    final.fit(df[MODEL_FEATURES], df["method"])
-    return final, {"accuracy": acc, "base_rate": base_rate}
+    model = fit_method_model(train)
+    proba = model.predict_proba(test[METHOD_FEATURES])
+    metrics = {
+        "accuracy": accuracy_score(test["method"], model.classes_[proba.argmax(axis=1)]),
+        "base_rate": test["method"].value_counts(normalize=True).max(),
+        "log_loss": log_loss(test["method"], proba, labels=model.classes_),
+    }
+    return fit_method_model(df), metrics
 
 
 def train_and_evaluate(df, test_frac=0.15):
@@ -119,8 +112,11 @@ def main():
     print(f"Saved method model -> {METHOD_MODEL_PATH}")
 
     bt = backtest.run(df, fit_win_model)
+    bt["method"] = backtest.run_method(df, fit_method_model)
     print(f"Walk-forward since {bt['since']}: {bt['fights']} fights, "
           f"accuracy {bt['accuracy']:.4f}, log loss {bt['log_loss']:.4f}")
+    print(f"  method log loss {bt['method']['log_loss']:.4f} "
+          f"(guessing class frequencies: {bt['method']['prior_log_loss']:.4f})")
 
     save_metrics(metrics, m, bt)
     print(f"Saved metrics -> {METRICS_PATH}")

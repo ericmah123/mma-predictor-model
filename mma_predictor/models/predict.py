@@ -5,7 +5,12 @@ import json
 import joblib
 import pandas as pd
 
-from mma_predictor.models.preprocess import MODEL_FEATURES, SNAPSHOT_COLS, diff_row
+from mma_predictor.models.preprocess import (
+    METHOD_FEATURES,
+    MODEL_FEATURES,
+    diff_row,
+    method_row,
+)
 
 MODEL_PATH = "mma_predictor/models/mma_fight_predictor.pkl"
 METHOD_MODEL_PATH = "mma_predictor/models/mma_method_predictor.pkl"
@@ -107,9 +112,9 @@ def key_factors(model, snap_a, snap_b, top=3):
 
 
 def predict_method(method_model, snap_a, snap_b):
-    """Fight-level finish-type probabilities, symmetric in input order."""
-    X = _matchup_rows(snap_a, snap_b)
-    probs = method_model.predict_proba(X).mean(axis=0)
+    """Fight-level finish-type probabilities; the features ignore input order."""
+    X = pd.DataFrame([method_row(snap_a, snap_b)])[METHOD_FEATURES]
+    probs = method_model.predict_proba(X)[0]
     return {cls: round(float(p), 4)
             for cls, p in zip(method_model.classes_, probs)}
 

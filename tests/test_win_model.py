@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 
 from mma_predictor.models.predict import FACTOR_GROUPS, predict_matchup
-from mma_predictor.models.preprocess import MODEL_FEATURES, SNAPSHOT_COLS
+from mma_predictor.models.preprocess import METHOD_STATS, MODEL_FEATURES, SNAPSHOT_COLS, method_row
 from mma_predictor.models.train import fit_win_model
 
 
@@ -21,3 +21,9 @@ def test_win_model_is_symmetric_and_tolerates_unknowns():
     b = {c: 1.0 for c in SNAPSHOT_COLS}
     p = predict_matchup(model, a, b)
     assert p > 0.5 and np.isclose(p + predict_matchup(model, b, a), 1.0)
+
+
+def test_method_features_ignore_fighter_order():
+    a = {s: 1.0 for s in METHOD_STATS}
+    b = {s: 4.0 for s in METHOD_STATS}
+    assert method_row(a, b) == method_row(b, a)
