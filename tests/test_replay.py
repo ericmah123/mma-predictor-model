@@ -12,7 +12,7 @@ def raw(bouts, people):
          "METHOD": "Decision", "ROUND": 3, "TIME": "5:00"}
         for e, _, b, o, w in bouts[::-1]])
     stats = pd.DataFrame(columns=["EVENT", "BOUT", "FIGHTER", "KD", "SIG.STR.", "TD",
-                                  "SUB.ATT", "CTRL"])
+                                  "SUB.ATT", "CTRL", "HEAD", "GROUND"])
     fighters = pd.DataFrame([
         {"FIGHTER": n, "HEIGHT": "5' 10\"", "REACH": '70"', "STANCE": "Orthodox",
          "DOB": "Jan 01, 1990", "WEIGHT": f"{w} lbs."} for n, w in people])

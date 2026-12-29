@@ -1,5 +1,8 @@
 """Train the fight predictor on differential features with real outcomes.
 
+The win model is a logistic regression: in the walk-forward backtest it beat
+gradient boosting on the same features.
+
 Evaluation uses a chronological split (train on older fights, test on the
 most recent 15%) — the honest way to measure a sports prediction model.
 The final saved model is refit on all data.
@@ -9,8 +12,9 @@ import json
 
 import joblib
 import pandas as pd
-from sklearn.calibration import CalibratedClassifierCV
 from sklearn.ensemble import GradientBoostingClassifier
+from sklearn.impute import SimpleImputer
+from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import accuracy_score
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
@@ -23,24 +27,25 @@ METHOD_MODEL_PATH = "mma_predictor/models/mma_method_predictor.pkl"
 METRICS_PATH = f"{DATA_DIR}/model_metrics.json"
 
 
-def make_model():
-    gbc = GradientBoostingClassifier(
-        n_estimators=300,
-        learning_rate=0.03,
-        max_depth=3,
-        subsample=0.8,
-        min_samples_leaf=20,
-        random_state=42,
-    )
-    return Pipeline([
+def _impute():
+    return SimpleImputer(strategy="constant", fill_value=0.0, keep_empty_features=True)
+
+
+def fit_win_model(df):
+    """Fit on every fight from both corners, so there is no positional bias."""
+    X, y = df[MODEL_FEATURES], df["label"]
+    model = Pipeline([
+        ("impute", _impute()),
         ("scaler", StandardScaler()),
-        ("clf", CalibratedClassifierCV(gbc, method="isotonic", cv=3)),
+        ("clf", LogisticRegression(C=0.03, max_iter=5000)),
     ])
+    return model.fit(pd.concat([X, -X]), pd.concat([y, 1 - y]))
 
 
 def make_method_model():
     """3-class (KO / Sub / Dec) finish-type model — softmax probs for display."""
     return Pipeline([
+        ("impute", _impute()),
         ("scaler", StandardScaler()),
         ("clf", GradientBoostingClassifier(
             n_estimators=300,
@@ -73,19 +78,16 @@ def train_and_evaluate(df, test_frac=0.15):
     split = int(len(df) * (1 - test_frac))
     train, test = df.iloc[:split], df.iloc[split:]
 
-    X_train, y_train = train[MODEL_FEATURES], train["label"]
     X_test, y_test = test[MODEL_FEATURES], test["label"]
 
-    model = make_model()
-    model.fit(X_train, y_train)
+    model = fit_win_model(train)
 
     scores = backtest.score(y_test.to_numpy(), backtest.symmetric_proba(model, X_test))
     scores.pop("fights")
     metrics = {"test_fights": len(test), "test_from": str(test["date"].min().date()), **scores}
 
     # Refit on everything for the deployed model.
-    final = make_model()
-    final.fit(df[MODEL_FEATURES], df["label"])
+    final = fit_win_model(df)
     return final, metrics
 
 
@@ -116,7 +118,7 @@ def main():
           f"(majority-class base rate {m['base_rate']:.4f})")
     print(f"Saved method model -> {METHOD_MODEL_PATH}")
 
-    bt = backtest.run(df, make_model)
+    bt = backtest.run(df, fit_win_model)
     print(f"Walk-forward since {bt['since']}: {bt['fights']} fights, "
           f"accuracy {bt['accuracy']:.4f}, log loss {bt['log_loss']:.4f}")
 

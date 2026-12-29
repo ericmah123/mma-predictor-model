@@ -54,25 +54,25 @@ def yearly_folds(df, first_year=FIRST_YEAR):
             yield train, test
 
 
-def walk_forward(df, make_model, first_year=FIRST_YEAR):
+def walk_forward(df, fit, first_year=FIRST_YEAR):
     """(y, p) over all test years for the win model."""
     ys, ps = [], []
     for train, test in yearly_folds(df, first_year):
-        model = make_model().fit(train[MODEL_FEATURES], train["label"])
+        model = fit(train)
         ys.append(test["label"].to_numpy())
         ps.append(symmetric_proba(model, test[MODEL_FEATURES]))
     return np.concatenate(ys), np.concatenate(ps)
 
 
-def run(df, make_model):
-    y, p = walk_forward(df, make_model)
+def run(df, fit):
+    y, p = walk_forward(df, fit)
     return {"since": FIRST_YEAR, **score(y, p), "calibration": calibration(y, p)}
 
 
 if __name__ == "__main__":
-    from mma_predictor.models.train import make_model
+    from mma_predictor.models.train import fit_win_model
 
-    result = run(pd.read_csv(f"{DATA_DIR}/training_data.csv", parse_dates=["date"]), make_model)
+    result = run(pd.read_csv(f"{DATA_DIR}/training_data.csv", parse_dates=["date"]), fit_win_model)
     for bucket in result.pop("calibration"):
         print(f"  favorite at {bucket['predicted']:.0%} won {bucket['actual']:.0%} "
               f"of {bucket['fights']} fights")
