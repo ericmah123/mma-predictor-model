@@ -18,8 +18,8 @@ export interface MethodProbabilities {
 
 export interface ComparisonRow {
   stat: string;
-  a: number;
-  b: number;
+  a: number | null;
+  b: number | null;
   favors: "a" | "b" | null;
 }
 

@@ -56,7 +56,8 @@ def build_prompt(result):
     for row in result["comparison"]:
         favors = {"a": a["name"], "b": b["name"]}.get(row["favors"], "even")
         stat_lines.append(
-            f"- {row['stat']}: {a['name']} {row['a']} vs {b['name']} {row['b']}"
+            f"- {row['stat']}: {a['name']} {'unknown' if row['a'] is None else row['a']}"
+            f" vs {b['name']} {'unknown' if row['b'] is None else row['b']}"
             f" (favors {favors})"
         )
 

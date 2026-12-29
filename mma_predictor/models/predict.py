@@ -44,8 +44,18 @@ def load_method_model(path=METHOD_MODEL_PATH):
 
 
 def load_fighter_db(path=FIGHTER_DB_PATH):
+    """Unknown attributes are null on disk and NaN in memory."""
     with open(path) as f:
-        return json.load(f)
+        db = json.load(f)
+    return {name: {k: float("nan") if v is None else v for k, v in snap.items()}
+            for name, snap in db.items()}
+
+
+def _matchup_rows(snap_a, snap_b):
+    """Model inputs in both corner orders. An unknown attribute on either side
+    means no edge (0)."""
+    rows = [diff_row(snap_a, snap_b), diff_row(snap_b, snap_a)]
+    return pd.DataFrame(rows)[MODEL_FEATURES].fillna(0.0)
 
 
 def predict_matchup(model, snap_a, snap_b):
@@ -54,9 +64,7 @@ def predict_matchup(model, snap_a, snap_b):
     Averages P(A wins | A-B) with 1 - P(B wins | B-A) so the answer doesn't
     depend on input order.
     """
-    row_ab = diff_row(snap_a, snap_b)
-    row_ba = diff_row(snap_b, snap_a)
-    X = pd.DataFrame([row_ab, row_ba])[MODEL_FEATURES]
+    X = _matchup_rows(snap_a, snap_b)
     p = model.predict_proba(X)[:, 1]
     prob_a = (p[0] + (1 - p[1])) / 2
     return prob_a
@@ -68,7 +76,7 @@ def key_factors(model, snap_a, snap_b, top=3):
     Occlusion: zero one differential feature (in both corner orders) and see
     how far P(A wins) drops. Positive impact = pushes toward A.
     """
-    rows = pd.DataFrame([diff_row(snap_a, snap_b), diff_row(snap_b, snap_a)])[MODEL_FEATURES]
+    rows = _matchup_rows(snap_a, snap_b)
 
     def prob(X):
         p = model.predict_proba(X)[:, 1]
@@ -86,7 +94,7 @@ def key_factors(model, snap_a, snap_b, top=3):
 
 def predict_method(method_model, snap_a, snap_b):
     """Fight-level finish-type probabilities, symmetric in input order."""
-    X = pd.DataFrame([diff_row(snap_a, snap_b), diff_row(snap_b, snap_a)])[MODEL_FEATURES]
+    X = _matchup_rows(snap_a, snap_b)
     probs = method_model.predict_proba(X).mean(axis=0)
     return {cls: round(float(p), 4)
             for cls, p in zip(method_model.classes_, probs)}
@@ -97,14 +105,16 @@ def comparison(snap_a, snap_b):
     out = []
     for key, label, higher_is_better in COMPARE_STATS:
         va, vb = snap_a.get(key, 0), snap_b.get(key, 0)
-        if va == vb:
+        if pd.isna(va) or pd.isna(vb) or va == vb:
             favors = None
         elif (va > vb) == higher_is_better:
             favors = "a"
         else:
             favors = "b"
-        out.append({"stat": label, "a": round(float(va), 2),
-                    "b": round(float(vb), 2), "favors": favors})
+        out.append({"stat": label,
+                    "a": None if pd.isna(va) else round(float(va), 2),
+                    "b": None if pd.isna(vb) else round(float(vb), 2),
+                    "favors": favors})
     return out
 
 
