@@ -41,9 +41,6 @@ def build_caveats(result):
         n = fights.get(key)
         if n is not None and n < 4:
             notes.append(f"{f['name']} has only {n} UFC fights on record, so their stats are thin.")
-    acc = result.get("model_accuracy")
-    if acc:
-        notes.append(f"Across recent held-out fights this model picked the winner about {acc:.0%} of the time.")
     return notes
 
 
@@ -70,6 +67,9 @@ def build_prompt(result):
             + "\n".join(f"- {f['factor']}: {f['impact']:+.1%}" for f in factors) + "\n"
         )
     caveats = build_caveats(result)
+    acc = result.get("model_accuracy")
+    if acc:
+        caveats.append(f"In backtests on past fights this model picked the winner about {acc:.0%} of the time.")
     caveats_block = (
         "Reliability notes (work the relevant ones into the SUMMARY; do not "
         "overstate certainty):\n" + "\n".join(f"- {c}" for c in caveats) + "\n"

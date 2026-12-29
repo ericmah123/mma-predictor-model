@@ -28,6 +28,34 @@ export interface PredictResponse {
   fighter_b: FighterPrediction;
   method: MethodProbabilities;
   comparison: ComparisonRow[];
+  key_factors: KeyFactor[];
+  caveats: string[];
+}
+
+export interface KeyFactor {
+  factor: string;
+  /** Change in fighter A's win probability; negative favours B. */
+  impact: number;
+}
+
+export interface CalibrationBucket {
+  from: number;
+  to: number;
+  fights: number;
+  predicted: number;
+  actual: number;
+}
+
+export interface Backtest {
+  since: number;
+  fights: number;
+  accuracy: number;
+  calibration: CalibrationBucket[];
+}
+
+export interface Meta {
+  data_through: string;
+  backtest: Backtest | null;
 }
 
 export interface JustifyResponse {

@@ -10,6 +10,7 @@ load_dotenv()
 from mma_predictor.models.justify import (
     JustificationFailed,
     JustificationUnavailable,
+    build_caveats,
     generate_justification,
 )
 from mma_predictor.models.predict import (
@@ -30,9 +31,10 @@ fighter_db = load_fighter_db()
 justification_cache = {}
 try:
     with open("mma_predictor/data/model_metrics.json") as _f:
-        model_accuracy = round(json.load(_f)["win_model"]["accuracy"], 3)
+        backtest = json.load(_f)["backtest"]
+    model_accuracy = round(backtest["accuracy"], 3)
 except (OSError, KeyError, ValueError):
-    model_accuracy = None
+    backtest = model_accuracy = None
 # Case-insensitive name index for lookup.
 name_index = {name.lower(): name for name in fighter_db}
 # Latest completed event in the raw data (the file also lists upcoming cards).
@@ -49,7 +51,7 @@ def index():
 
 @app.route("/api/meta")
 def meta():
-    return jsonify({"data_through": data_through})
+    return jsonify({"data_through": data_through, "backtest": backtest})
 
 
 @app.route("/api/fighters")
@@ -89,7 +91,7 @@ def _resolve_matchup(body):
 
 def _prediction_payload(snap_a, snap_b):
     prob_a = predict_matchup(model, snap_a, snap_b)
-    return {
+    payload = {
         "fighter_a": {"name": snap_a["name"], "prob": round(float(prob_a), 4),
                       "record": f"{int(snap_a['wins'])}-{int(snap_a['losses'])}"},
         "fighter_b": {"name": snap_b["name"], "prob": round(float(1 - prob_a), 4),
@@ -100,6 +102,8 @@ def _prediction_payload(snap_a, snap_b):
         "fights": {"a": int(snap_a["n_fights"]), "b": int(snap_b["n_fights"])},
         "model_accuracy": model_accuracy,
     }
+    payload["caveats"] = build_caveats(payload)
+    return payload
 
 
 @app.route("/api/predict", methods=["POST"])

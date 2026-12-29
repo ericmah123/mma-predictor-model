@@ -14,12 +14,11 @@ RESULT = {
 def test_caveats_flag_toss_up_thin_data_and_accuracy():
     notes = " ".join(build_caveats(RESULT))
     assert "coin flip" in notes and "Aaa has only 3" in notes and "Bbb has only" not in notes
-    assert "63%" in notes
 
 
 def test_prompt_includes_factors_and_caveats():
     p = build_prompt(RESULT)
-    assert "Elo rating: +3.4%" in p and "Reliability notes" in p
+    assert "Elo rating: +3.4%" in p and "Reliability notes" in p and "63%" in p
 
 
 def test_prompt_without_new_fields_still_builds():
