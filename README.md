@@ -1,7 +1,7 @@
 # MMA Fight Predictor
 
 Predict UFC fight outcomes head-to-head. Pick two fighters by name and get
-calibrated win probabilities from a gradient-boosted model trained on
+win probabilities from a model trained on
 **thousands of real UFC fight results** (1997–present).
 
 ## How it works
@@ -9,40 +9,36 @@ calibrated win probabilities from a gradient-boosted model trained on
 1. **Real data** — fight results, per-round stats, and fighter attributes
    scraped from ufcstats.com (via the pre-scraped CSVs published by
    [Greco1899/scrape_ufc_stats](https://github.com/Greco1899/scrape_ufc_stats)).
-2. **Leakage-free features** — fights are replayed in chronological order;
-   each fighter's career stats (striking rates, takedowns, finish rates,
-   streaks, physical attributes) are snapshotted *before* every fight, so the
-   model never sees information from the fight it's predicting.
-3. **Differential modeling** — the model's inputs are the *differences*
-   between the two fighters (reach diff, strike-rate diff, streak diff, …),
-   which directly encodes the matchup. Predictions are symmetric: swapping
-   the fighters gives mirrored probabilities.
-4. **Honest evaluation** — the test set is the most recent 15% of fights,
-   strictly after all training data.
+2. **Leakage-free features** — fights are replayed in chronological order and
+   each fighter is snapshotted *before* every fight: striking and takedown
+   accuracy and defence, opponent-adjusted output, Elo and strength of
+   schedule, durability, form, layoff and physical attributes.
+3. **Win model** — logistic regression on the *differences* between the two
+   fighters. It beat gradient boosting in backtests, and swapping the fighters
+   mirrors the probability. The UI shows which feature groups drove each pick.
+4. **Finish-type model** — KO/TKO, submission or decision, from the pair's
+   combined stats, the gap between them, and their weight class.
+5. **Honest evaluation** — a walk-forward backtest trains on everything before
+   each year since 2019 and scores that year.
 
-The feature set includes a chronologically-computed **Elo rating** per fighter
-(K=32, K=40 for finishes), updated after every fight in the replay — the
-current top of the Elo table is Jon Jones, Islam Makhachev, and GSP, which is
-a good sanity check. A second model predicts the **method of victory**
-(KO/TKO, Submission, or Decision) shown as "Likely finish" probabilities.
-
-**Held-out performance** (704 fights, May 2024 – May 2026):
+**Backtest** (2,599 fights, data through December 2026):
 
 | Metric | Value |
 |---|---|
-| Accuracy | 63.4% |
-| ROC-AUC | 0.680 |
-| Log loss | 0.644 |
+| Winner accuracy | 64.3% |
+| Log loss | 0.636 |
+| Finish-type log loss | 0.952 (class frequencies alone: 1.010) |
 
-For context, published UFC prediction models typically land between 62–68%,
-with a practical ceiling around 70% given the sport's volatility.
+MMA is volatile. These are modest edges, not certainties. Current numbers are
+in `mma_predictor/data/model_metrics.json`; rerun the backtest alone with
+`python -m mma_predictor.models.backtest`.
 
 ## Stack
 
-- **Model**: scikit-learn Gradient Boosting + isotonic calibration
-- **Backend**: Flask JSON API (`/api/fighters` search, `/api/predict`)
-- **Frontend**: vanilla JS — fighter autocomplete, async predictions,
-  probability bar, and a per-stat comparison table
+- **Model**: scikit-learn logistic regression
+- **Backend**: Flask JSON API (`/api/fighters`, `/api/predict`, `/api/meta`)
+- **Frontend**: React + TypeScript (Vite); run `npm install && npm run build`
+  in `frontend/` before `python app.py`
 
 ## Setup
 
@@ -93,8 +89,8 @@ curl -X POST http://127.0.0.1:5000/api/justify \
 
 The "✨ Explain this pick" button asks Google Gemini (free tier) for a short
 analyst-style blurb grounded in the model's own numbers. To enable it, get a
-free API key from https://aistudio.google.com/apikey, copy `.env.example` to
-`.env`, and set:
+free API key from https://aistudio.google.com/apikey and add it to a `.env`
+file in the repo root:
 
 ```
 GEMINI_API_KEY=your-key

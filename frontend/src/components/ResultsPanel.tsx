@@ -1,18 +1,19 @@
 import { useEffect, useRef } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import { JustifyCard } from "./JustifyCard";
-import type { PredictResponse } from "../types";
+import type { Backtest, PredictResponse } from "../types";
 
 interface ResultsPanelProps {
   result: PredictResponse;
+  backtest: Backtest | null;
 }
 
 const EASE_OUT_QUART = [0.25, 1, 0.5, 1] as const;
 
 const METHOD_LABELS: Record<string, string> = { KO: "KO/TKO", Sub: "Submission", Dec: "Decision" };
 
-export function ResultsPanel({ result }: ResultsPanelProps) {
-  const { fighter_a: a, fighter_b: b, method, comparison } = result;
+export function ResultsPanel({ result, backtest }: ResultsPanelProps) {
+  const { fighter_a: a, fighter_b: b, method, comparison, key_factors: factors } = result;
   const pa = Math.round(a.prob * 100);
   const pb = 100 - pa;
   const favorite = a.prob >= b.prob ? a : b;
@@ -56,6 +57,24 @@ export function ResultsPanel({ result }: ResultsPanelProps) {
           {pb}% — {b.name}
         </span>
       </div>
+      {result.caveats.map((note) => (
+        <p className="caveat" key={note}>
+          {note}
+        </p>
+      ))}
+      <div className="method-section">
+        <h3>Why this pick</h3>
+        <ul className="factors">
+          {factors.map((f) => (
+            <li key={f.factor}>
+              <span>{f.factor}</span>
+              <span className={f.impact >= 0 ? "factor-a" : "factor-b"}>
+                {(Math.abs(f.impact) * 100).toFixed(1)} pts toward {f.impact >= 0 ? a.name : b.name}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
       <div className="method-section">
         <h3>Likely finish</h3>
         <div className="method-chips">
@@ -94,9 +113,39 @@ export function ResultsPanel({ result }: ResultsPanelProps) {
         </table>
       </div>
       <JustifyCard fighterAName={a.name} fighterBName={b.name} />
+      {backtest && (
+        <details className="reliability">
+          <summary>How reliable is this?</summary>
+          <p>
+            Tested on {backtest.fights.toLocaleString()} fights since {backtest.since}, each
+            predicted using only earlier fights.
+          </p>
+          <table className="compare">
+            <thead>
+              <tr>
+                <th scope="col">Favorite given</th>
+                <th scope="col">Favorite won</th>
+                <th scope="col">Fights</th>
+              </tr>
+            </thead>
+            <tbody>
+              {backtest.calibration.map((c) => (
+                <tr key={c.from}>
+                  <td>
+                    {Math.round(c.from * 100)}–{Math.round(c.to * 100)}%
+                  </td>
+                  <td>{Math.round(c.actual * 100)}%</td>
+                  <td>{c.fights}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </details>
+      )}
       <p className="disclaimer">
-        Model accuracy on held-out recent fights is ~63%. MMA is volatile — treat this as an
-        informed estimate, not a guarantee.
+        {backtest &&
+          `The model picked the winner in ${Math.round(backtest.accuracy * 100)}% of backtested fights. `}
+        MMA is volatile — treat this as an informed estimate, not a guarantee.
       </p>
     </motion.section>
   );

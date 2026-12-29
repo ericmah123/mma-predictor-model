@@ -444,7 +444,7 @@ body {
     font-size: 0.95rem;
     letter-spacing: 0.08em;
     text-transform: uppercase;
-    color: var(--text-soft);
+    color: var(--chalk-muted);
 }
 
 .method-chips {
@@ -460,14 +460,14 @@ body {
     gap: 4px;
     min-width: 110px;
     padding: 12px 20px;
-    border-radius: 14px;
-    background: rgba(11, 14, 25, 0.6);
-    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: var(--radius-md);
+    background: var(--concrete-surface-raised);
+    border: 1px solid var(--rope-border);
 }
 
 .method-label {
     font-size: 0.78rem;
-    color: var(--text-soft);
+    color: var(--chalk-muted);
     text-transform: uppercase;
     letter-spacing: 0.08em;
 }
@@ -475,7 +475,53 @@ body {
 .method-value {
     font-size: 1.3rem;
     font-weight: 700;
-    color: var(--text);
+    color: var(--chalk-ink);
+}
+
+.caveat {
+    margin: 12px 0 0;
+    text-align: center;
+    color: var(--champion-gold);
+    font-size: 0.9rem;
+}
+
+.factors {
+    list-style: none;
+    margin: 0 auto;
+    padding: 0;
+    max-width: 440px;
+}
+
+.factors li {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--rope-border);
+    text-align: left;
+}
+
+.factor-a {
+    color: var(--corner-red-text);
+}
+
+.factor-b {
+    color: var(--corner-blue-text);
+}
+
+.reliability {
+    margin-top: 28px;
+    color: var(--chalk-muted);
+}
+
+.reliability summary {
+    cursor: pointer;
+    text-align: center;
+}
+
+.reliability .compare th:first-child,
+.reliability .compare th:last-child {
+    color: var(--chalk-muted);
 }
 
 .justify-section {
@@ -485,18 +531,18 @@ body {
 
 .justify-btn {
     background: transparent;
-    color: #cbb2ff;
-    border: 1px solid rgba(140, 93, 255, 0.5);
+    color: var(--chalk-ink);
+    border: 1px solid var(--rope-border);
     padding: 12px 28px;
-    border-radius: 999px;
+    border-radius: var(--radius-md);
     font-size: 0.98rem;
     cursor: pointer;
     transition: background 0.15s ease, border-color 0.15s ease;
 }
 
 .justify-btn:hover:not(:disabled) {
-    background: rgba(140, 93, 255, 0.12);
-    border-color: rgba(140, 93, 255, 0.8);
+    background: var(--concrete-surface-raised);
+    border-color: var(--champion-gold);
 }
 
 .justify-btn:disabled {
@@ -505,7 +551,7 @@ body {
 }
 
 .justify-btn:focus-visible {
-    outline: 2px solid var(--accent-a);
+    outline: 2px solid var(--champion-gold);
     outline-offset: 2px;
 }
 
@@ -513,9 +559,9 @@ body {
     margin-top: 18px;
     padding: 22px 26px;
     text-align: left;
-    background: rgba(140, 93, 255, 0.08);
-    border: 1px solid rgba(140, 93, 255, 0.3);
-    border-radius: 16px;
+    background: var(--concrete-surface-raised);
+    border: 1px solid var(--rope-border);
+    border-radius: var(--radius-md);
 }
 
 .justify-card p {
@@ -530,17 +576,17 @@ body {
     display: grid;
     gap: 6px;
     font-size: 0.92rem;
-    color: var(--text-soft);
+    color: var(--chalk-muted);
 }
 
 .justify-paths strong {
-    color: var(--text);
+    color: var(--chalk-ink);
 }
 
 .justify-note {
     margin-top: 12px !important;
     font-size: 0.8rem;
-    color: var(--text-soft);
+    color: var(--chalk-muted);
 }
 
 .compare {

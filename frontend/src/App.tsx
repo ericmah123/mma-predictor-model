@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { FighterCard } from "./components/FighterCard";
 import { ResultsPanel } from "./components/ResultsPanel";
-import { fetchDataThrough, predictMatchup } from "./api";
-import type { ApiError, FighterSearchResult, PredictResponse } from "./types";
+import { fetchMeta, predictMatchup } from "./api";
+import type { ApiError, FighterSearchResult, Meta, PredictResponse } from "./types";
 
 function App() {
   const [fighterA, setFighterA] = useState<FighterSearchResult | null>(null);
@@ -13,12 +13,13 @@ function App() {
   const [result, setResult] = useState<PredictResponse | null>(null);
   const [predictionId, setPredictionId] = useState(0);
 
-  const [dataThrough, setDataThrough] = useState<string | null>(null);
+  const [meta, setMeta] = useState<Meta | null>(null);
+  const dataThrough = meta?.data_through;
 
   const inputARef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    fetchDataThrough().then(setDataThrough, () => {}); // cosmetic; hide on failure
+    fetchMeta().then(setMeta, () => {}); // cosmetic; hide on failure
   }, []);
 
   useEffect(() => {
@@ -62,21 +63,21 @@ function App() {
     <main className="page">
       <header className="hero">
         <div>
-          <p className="meta-tag">Gradient-boosted model · Real UFC fights since 1997
+          <p className="meta-tag">Backtested model · Real UFC fights since 1997
             {dataThrough && ` · Data through ${new Date(`${dataThrough}T00:00`).toLocaleDateString(undefined, { dateStyle: "medium" })}`}
           </p>
           <h1>MMA Fight Predictor</h1>
           <p className="subtitle">
             Pick two UFC fighters and get head-to-head win probabilities from a
-            gradient-boosted model trained on thousands of real fight outcomes.
+            model trained on thousands of real fight outcomes.
           </p>
         </div>
         <div className="hero-card">
           <h2>How it works</h2>
           <p>
-            Every fighter's career stats — striking, grappling, finish rates, streaks and
-            physical attributes — are compared as differentials. The model learned from real
-            results, evaluated on fights it never saw.
+            Each fighter's career is replayed fight by fight: accuracy and defence, strength
+            of opposition, durability, form and physical attributes. The model is scored only
+            on fights that happened after the ones it learned from.
           </p>
         </div>
       </header>
@@ -117,7 +118,7 @@ function App() {
         </p>
       )}
 
-      {result && <ResultsPanel key={predictionId} result={result} />}
+      {result && <ResultsPanel key={predictionId} result={result} backtest={meta?.backtest ?? null} />}
     </main>
   );
 }

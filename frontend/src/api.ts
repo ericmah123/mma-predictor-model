@@ -2,6 +2,7 @@ import type {
   ApiError,
   FighterSearchResult,
   JustifyResponse,
+  Meta,
   PredictResponse,
 } from "./types";
 
@@ -44,7 +45,7 @@ export async function justifyMatchup(
   return parseOrThrow<JustifyResponse>(response);
 }
 
-export async function fetchDataThrough(): Promise<string> {
+export async function fetchMeta(): Promise<Meta> {
   const response = await fetch("/api/meta");
-  return (await parseOrThrow<{ data_through: string }>(response)).data_through;
+  return parseOrThrow<Meta>(response);
 }
