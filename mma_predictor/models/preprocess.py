@@ -48,6 +48,15 @@ ELO_K_FINISH = 40.0
 DIFF_FEATURES = [f"{c}_diff" for c in SNAPSHOT_COLS if c != "stance_code"]
 MODEL_FEATURES = DIFF_FEATURES + ["southpaw_diff"]
 
+# How a fight ends depends on both fighters together, not on who has the edge,
+# so the method model sees each stat's pair total and pair gap (order-free).
+METHOD_STATS = [
+    "ko_per_fight", "sub_per_fight", "ko_loss_rate", "avg_minutes", "slpm", "sapm",
+    "td_avg", "sub_avg", "kd_avg", "kd_abs", "ctrl_avg", "str_def", "td_def", "age",
+    "height", "n_fights", "weight_lbs", "womens",
+]
+METHOD_FEATURES = [f"{s}_{kind}" for s in METHOD_STATS for kind in ("sum", "gap")]
+
 MIN_PRIOR_FIGHTS = 2  # both fighters need this many prior UFC fights
 # Roughly league-average sig. strikes and takedowns per minute, and the number
 # of minutes of that average mixed into the shrunk rates.
@@ -229,13 +238,13 @@ def _new_career():
     return {
         "n": 0, "wins": 0, "losses": 0, "streak": 0, "elo": ELO_START,
         "sig_landed": 0.0, "sig_absorbed": 0.0, "td": 0.0, "sub_att": 0.0,
-        "kd": 0.0, "ctrl": 0.0, "seconds": 0.0, "ko_wins": 0, "sub_wins": 0,
+        "kd": 0.0, "ctrl": 0.0, "seconds": 0.0, "total_seconds": 0.0, "ko_wins": 0, "sub_wins": 0,
         "attrs": {},
         "sig_att": 0.0, "sig_absorbed_att": 0.0, "td_att": 0.0, "td_absorbed": 0.0,
         "td_absorbed_att": 0.0, "kd_absorbed": 0.0, "ctrl_absorbed": 0.0,
         "head_absorbed": 0.0, "ground": 0.0, "ko_losses": 0, "results": [],
         "opp_elo_sum": 0.0, "elo_history": [ELO_START], "adj_off": 0.0, "adj_def": 0.0,
-        "last_date": None,
+        "last_date": None, "weight_lbs": np.nan, "womens": 0.0,
     }
 
 
@@ -255,7 +264,15 @@ def _snapshot(career, attrs, fight_date):
     def per_minute(key, scale=1.0):
         return career[key] / minutes * scale if minutes > 0 else 0.0
 
+    fights = career["n"] or 1
     return {
+        "ko_per_fight": career["ko_wins"] / fights,
+        "sub_per_fight": career["sub_wins"] / fights,
+        "ko_loss_rate": career["ko_losses"] / fights,
+        "avg_minutes": career["total_seconds"] / 60.0 / fights,
+        # From the previous bout: the app doesn't know the next one's class.
+        "weight_lbs": career["weight_lbs"],
+        "womens": career["womens"],
         # Smoothed toward typical values so a 1-for-1 debut isn't "100%".
         "str_acc": (career["sig_landed"] + 45) / (career["sig_att"] + 100),
         "str_def": 1 - (career["sig_absorbed"] + 45) / (career["sig_absorbed_att"] + 100),
@@ -309,6 +326,15 @@ def diff_row(a, b):
     return row
 
 
+def method_row(a, b):
+    """Order-free matchup features for the finish-type model."""
+    row = {}
+    for s in METHOD_STATS:
+        row[f"{s}_sum"] = a[s] + b[s]
+        row[f"{s}_gap"] = abs(a[s] - b[s])
+    return row
+
+
 def build_dataset(seed=42, raw=None):
     """Returns (train_df, latest fighter snapshots)."""
     events, results, stats, fighters = raw or load_raw()
@@ -358,6 +384,7 @@ def build_dataset(seed=42, raw=None):
                    "label": 1 if winner == fa else 0,
                    "method": _method_class(str(r.METHOD))}
             row.update(diff_row(a, b))
+            row.update(method_row(a, b))
             rows.append(row)
 
         # Draws and no-contests still count as cage time and strikes.
@@ -376,6 +403,9 @@ def build_dataset(seed=42, raw=None):
             mine = stat_lookup.get((r.EVENT, r.BOUT, name))
             theirs = stat_lookup.get((r.EVENT, r.BOUT, opp_name))
             career["n"] += 1
+            career["total_seconds"] += seconds
+            career["weight_lbs"] = weight_limit(r.WEIGHTCLASS) or career["weight_lbs"]
+            career["womens"] = float("Women" in str(r.WEIGHTCLASS))
             career["last_date"] = r.date
             career["opp_elo_sum"] += opp_elo
             # Rates are per minute of fights that actually have stats.
@@ -425,7 +455,7 @@ def build_dataset(seed=42, raw=None):
             c1["elo_history"].append(c1["elo"])
             c2["elo_history"].append(c2["elo"])
 
-    columns = ["fighter_a", "fighter_b", "date", "label", "method", *MODEL_FEATURES]
+    columns = ["fighter_a", "fighter_b", "date", "label", "method", *MODEL_FEATURES, *METHOD_FEATURES]
     # Unknown attributes stay NaN; the models impute "no difference".
     df = pd.DataFrame(rows, columns=columns)
 
